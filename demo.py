@@ -108,6 +108,11 @@ def main():
             radio.close()
     print('POINTWISE_SCENARIO ' + json.dumps(result, ensure_ascii=False, separators=(',', ':')))
 
+    # Interval-muting: both effective orders, offline continuation and
+    # reconnect closeout.  Imported lazily to avoid a module import cycle.
+    from mute_demo import run_mute_demos
+    run_mute_demos()
+
 
 if __name__ == '__main__':
     main()

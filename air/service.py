@@ -4,6 +4,7 @@ from air.clock import air_frame
 from air.inbox import accept_dispatch, init_inbox_schema
 from air.output import init_output_schema
 from air.receipts import init_receipt_schema, list_show_receipts, read_receipt
+from air.rulings import init_ruling_schema, install_ruling, read_ruling, ruling_payload
 from air.shows import init_air_show_schema, read_air_show
 from dispatch.commands import DispatchCommand
 from radio_http import (APIError, JSONHandler, PeerUnavailable, ServiceServer, identifier,
@@ -43,6 +44,15 @@ class AirHandler(JSONHandler):
         if method == 'POST' and parts == ('internal', 'inbox'):
             command = DispatchCommand.from_payload(payload)
             return 200, accept_dispatch(db, command).as_payload()
+        if method == 'POST' and parts == ('internal', 'mutes'):
+            outcome, detail = install_ruling(db, payload)
+            if outcome == 'applied':
+                return 200, detail
+            if outcome == 'all_aired':
+                return 409, {'error': 'every target frame has already aired',
+                             'outcome': 'all_aired'}
+            return 409, {'error': 'a different mute ruling already applies to this show',
+                         'outcome': 'conflict', 'request': detail}
         if method == 'GET' and len(parts) == 3:
             if parts[0] == 'receipts':
                 receipt = read_receipt(db, identifier(parts[1], 'show'),
@@ -54,6 +64,12 @@ class AirHandler(JSONHandler):
                 show = identifier(parts[2], 'show')
                 receipts = list_show_receipts(db, show)
                 return 200, {'show': show, 'receipts': [row.as_payload() for row in receipts]}
+            if parts[:2] == ('internal', 'mutes'):
+                show = identifier(parts[2], 'show')
+                ruling = read_ruling(db, show)
+                if ruling is None:
+                    raise APIError(404, 'mute ruling not found')
+                return 200, ruling_payload(ruling)
         raise APIError(404, 'route not found')
 
 
@@ -63,6 +79,7 @@ def build_air_server(database, peer, port=0):
         init_inbox_schema(db)
         init_output_schema(db)
         init_receipt_schema(db)
+        init_ruling_schema(db)
     return ServiceServer(port, AirHandler, database, peer)
 
 

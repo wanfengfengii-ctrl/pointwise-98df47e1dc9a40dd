@@ -1,6 +1,6 @@
+from air.output import OutputEvent
 from dataclasses import dataclass
 
-from air.output import OutputEvent
 from program.schedule import ScheduledBeat
 from radio_http import identifier, object_value
 
@@ -11,18 +11,26 @@ class AirReceipt:
     request: str
     receipt: str
     frame: ScheduledBeat
+    mute: str | None = None
 
     def as_payload(self):
-        return {'show': self.show, 'request': self.request, 'receipt': self.receipt,
-                **self.frame.as_payload()}
+        payload = {'show': self.show, 'request': self.request, 'receipt': self.receipt,
+                   **self.frame.as_payload()}
+        if self.mute is not None:
+            payload['mute'] = self.mute
+        return payload
 
     @classmethod
     def from_payload(cls, payload):
         row = object_value(payload)
+        mute = row.get('mute')
+        if mute is not None:
+            mute = identifier(mute, 'mute')
         return cls(identifier(row.get('show'), 'show'),
                    identifier(row.get('request'), 'request'),
                    identifier(row.get('receipt'), 'receipt'),
-                   ScheduledBeat.from_payload(row))
+                   ScheduledBeat.from_payload(row),
+                   mute)
 
 
 def init_receipt_schema(db):
@@ -55,21 +63,25 @@ def get_air_request(db, show, request):
 
 
 def record_receipt(db, event: OutputEvent, request):
-    receipt = AirReceipt(event.show, request, f'receipt-{event.sequence}', event.frame)
+    receipt = AirReceipt(event.show, request, f'receipt-{event.sequence}',
+                         event.frame, event.mute)
     db.execute('INSERT INTO air_receipts VALUES (?, ?, ?, ?)',
                (event.sequence, receipt.show, receipt.request, receipt.receipt))
     return receipt
 
 
 RECEIPT_ROWS = '''
-    SELECT r.show, r.request, r.receipt, o.beat, o.kind, o.source, o.position, o.sample
+    SELECT r.show, r.request, r.receipt,
+           o.beat, o.kind, o.source, o.position, o.sample, o.mute
     FROM air_receipts AS r
     JOIN air_output AS o ON o.sequence = r.sequence AND o.show = r.show
 '''
 
 
 def _receipt(row):
-    return AirReceipt(row['show'], row['request'], row['receipt'], ScheduledBeat(*row[3:]))
+    frame = ScheduledBeat(row['beat'], row['kind'], row['source'],
+                          row['position'], row['sample'])
+    return AirReceipt(row['show'], row['request'], row['receipt'], frame, row['mute'])
 
 
 def read_receipt(db, show, request):

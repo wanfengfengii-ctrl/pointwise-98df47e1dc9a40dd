@@ -11,7 +11,26 @@ class EvidenceCheck:
     missing: tuple[int, ...]
 
 
-def verify_evidence(evidence: ShowEvidence):
+def _frame_matches(candidate, scheduled_beat, mute_tags):
+    frame = candidate.frame
+    identity = (frame.beat, frame.kind, frame.source, frame.position)
+    expected_identity = (scheduled_beat.beat, scheduled_beat.kind,
+                         scheduled_beat.source, scheduled_beat.position)
+    if identity != expected_identity:
+        return False
+
+    if candidate.mute is None:
+        # An untagged first execution must carry the frozen sample.
+        return frame.sample == scheduled_beat.sample
+
+    # A tagged row is an actual muted realization: zero sample, and the tag
+    # must name the ruling that actually covers this original frame.
+    if mute_tags is None or frame.sample != 0:
+        return False
+    return mute_tags.get(frame.position) == candidate.mute
+
+
+def verify_evidence(evidence: ShowEvidence, mute_tags=None):
     if evidence.receipts is None:
         raise ValueError('verified receipt snapshot required')
 
@@ -31,7 +50,8 @@ def verify_evidence(evidence: ShowEvidence):
         candidates = by_beat[scheduled_beat.beat]
         if len(candidates) == 1:
             candidate = candidates[0]
-            if (candidate.frame == scheduled_beat and receipt_counts[candidate.receipt] == 1
+            if (_frame_matches(candidate, scheduled_beat, mute_tags)
+                    and receipt_counts[candidate.receipt] == 1
                     and request_counts[candidate.request] == 1):
                 matching.append(candidate)
                 continue

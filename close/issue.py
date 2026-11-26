@@ -4,6 +4,7 @@ from close.evidence import collect_evidence
 from close.lookup import read_closeout
 from close.summary import summarize_closeout
 from close.verify import verify_evidence
+from mutes.records import read_applied_for_show
 
 
 def init_closeout_schema(db):
@@ -24,6 +25,14 @@ def save_closeout_once(db, summary):
         return read_closeout(db, summary.show)
 
 
+def _mute_tags(db, show):
+    applied = read_applied_for_show(db, show)
+    if applied is None or applied['muted_start'] is None:
+        return None
+    return {position: applied['request']
+            for position in range(applied['muted_start'], applied['muted_end'])}
+
+
 def finish_show(db, air_url, show):
     existing = read_closeout(db, show)
     if existing is not None:
@@ -32,7 +41,7 @@ def finish_show(db, air_url, show):
     evidence = collect_evidence(db, air_url, show)
     pending = {'show': show, 'status': 'pending', 'missing': None}
     if evidence.receipts is not None:
-        check = verify_evidence(evidence)
+        check = verify_evidence(evidence, _mute_tags(db, show))
         if not check.missing:
             return 200, save_closeout_once(db, summarize_closeout(show, check))
         pending['missing'] = list(check.missing)

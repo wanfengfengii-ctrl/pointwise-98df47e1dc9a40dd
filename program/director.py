@@ -4,6 +4,8 @@ from close.issue import finish_show, init_closeout_schema
 from close.lookup import read_closeout
 from dispatch.delivery import dispatch_frame
 from dispatch.status import init_dispatch_schema
+from mutes.apply import lookup_mute, submit_mute
+from mutes.records import init_mute_schema
 from program.release import handle_program_request, init_program_schema, read_released_show
 from radio_http import APIError, JSONHandler, ServiceServer, identifier, open_database
 from sources.catalog import init_source_schema
@@ -19,9 +21,13 @@ class DirectorHandler(JSONHandler):
                 return 200, handle_program_request(db, payload)
             if parts == ('dispatches',):
                 return dispatch_frame(db, self.server.peer, payload)
+            if parts == ('mutes',):
+                return submit_mute(db, self.server.peer, payload)
             if parts == ('closeouts',):
                 return finish_show(db, self.server.peer, identifier(payload.get('show'), 'show'))
         if method == 'GET':
+            if len(parts) == 3 and parts[0] == 'mutes':
+                return lookup_mute(db, self.server.peer, parts[1], parts[2])
             if len(parts) == 2 and parts[0] == 'closeouts':
                 saved = read_closeout(db, identifier(parts[1], 'show'))
                 if saved is None:
@@ -42,6 +48,7 @@ def build_director_server(database, peer, port=0):
         init_program_schema(db)
         init_dispatch_schema(db)
         init_closeout_schema(db)
+        init_mute_schema(db)
     return ServiceServer(port, DirectorHandler, database, peer)
 
 

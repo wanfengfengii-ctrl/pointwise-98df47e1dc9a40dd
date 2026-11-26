@@ -170,6 +170,36 @@ class Bench:
     def closeout(self, show='evening'):
         return request_json(self.director.url, f'/closeouts/{show}')
 
+    def mute(self, payload=None, *args, **fields):
+        if isinstance(payload, dict):
+            body = dict(payload)
+        else:
+            # Accept mute(start, end, request=..., source=..., show=...) too.
+            positional = [payload, *args]
+            positional = [value for value in positional if value is not None]
+            body = {'show': 'evening', 'request': 'M', 'source': 'calls',
+                    'start': 10, 'end': 13}
+            names = ('start', 'end', 'request', 'source', 'show')
+            for name, value in zip(names, positional):
+                body[name] = value
+            body.update(fields)
+        return request_json(self.director.url, '/mutes', body)
+
+    def mute_via(self, payload=None, **fields):
+        if payload is None:
+            payload = {'show': 'evening', 'request': 'M', 'source': 'calls',
+                       'start': 10, 'end': 13}
+        if fields:
+            payload = {**payload, **fields}
+        return request_json(self.to_director.url, '/mutes', payload)
+
+    def mute_record(self, request='M', show='evening'):
+        return request_json(self.director.url, f'/mutes/{show}/{request}')
+
+    # Common read-only aliases.
+    get_mute = mute_record
+    mute_status = mute_record
+
     def output(self, show='evening'):
         with open_database(self.air_db) as db:
             return read_output_log(db, show)

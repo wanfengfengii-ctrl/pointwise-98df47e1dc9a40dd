@@ -1,7 +1,9 @@
 from air.inbox import mark_played, read_queued_beat
 from air.output import append_output
 from air.receipts import bind_air_request, get_air_request, read_receipt, record_receipt
+from air.rulings import read_ruling, read_target
 from air.shows import advance_beat, read_air_show, remember_show
+from program.schedule import ScheduledBeat
 from radio_http import APIError
 
 
@@ -30,11 +32,23 @@ def air_frame(db, show, request, beat, window=None):
             bind_air_request(db, show, request, beat)
 
         command = read_queued_beat(db, show, beat)
-        if command is None:
+        target = read_target(db, show, beat)
+        if command is None and target is None:
             return 202, {**waiting, 'status': 'waiting'}
 
-        event = append_output(db, command)
+        if target is not None:
+            ruling = read_ruling(db, show)
+            # A ruling always owns this target row, so it must be present.
+            mute = ruling['request'] if ruling is not None else None
+            source = ruling['source'] if ruling is not None else None
+            frame = ScheduledBeat(beat, 'caller', source, target.position, 0)
+        else:
+            mute = None
+            frame = command.frame
+
+        event = append_output(db, show, frame, mute)
         receipt = record_receipt(db, event, request)
-        mark_played(db, show, beat)
+        if command is not None:
+            mark_played(db, show, beat)
         advance_beat(db, state)
         return 200, receipt.as_payload()
